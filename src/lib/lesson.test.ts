@@ -1,5 +1,12 @@
 import { expect, test } from "vitest";
-import { lessonKey, lessonQuota, parseLesson } from "./lesson";
+import { lessonKey, lessonMode, lessonQuota, parseLesson } from "./lesson";
+
+test("lessons ask for Spanish only with a prompt and a checkable answer", () => {
+  expect(lessonMode({ english: "year", spanish: "año" })).toBe("productive");
+  expect(lessonMode({ english: "  ", spanish: "año" })).toBe("receptive");
+  expect(lessonMode({ english: "year" })).toBe("receptive");
+  expect(lessonMode()).toBe("receptive");
+});
 
 test("lesson links expire at Warsaw midnight in summer and winter", () => {
   for (const midnight of ["2026-01-30T23:00Z", "2026-06-30T22:00Z"]) {

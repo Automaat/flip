@@ -10,7 +10,7 @@ test("lesson links resume, share the daily limit and stop after ten distinct car
   const [deck] = await pg`insert into decks (name) values ('Lesson fixture') returning id`;
   const notes = await pg`
     insert into notes (note_type, fields)
-    select 'vocab', jsonb_build_object('spanish', 'ejemplo ' || i, 'english', 'example')
+    select 'vocab', jsonb_build_object('spanish', 'ejemplo ' || i, 'english', 'example ' || i)
     from generate_series(1, 35) i returning id`;
   const ids = notes.map(n => n.id);
   try {
@@ -36,11 +36,32 @@ test("lesson links resume, share the daily limit and stop after ten distinct car
       for (let i = 1; i <= 10; i++) {
         if (i === 2) await page.reload();
         await expect(page.getByRole("heading", { name: `Lekcja ${slot}/3 · ${i}/10` })).toBeVisible();
-        await page.getByRole("button", { name: /Reveal/ }).click();
+        const prompt = await page.getByText(/^example \d+$/).innerText();
+        const answer = prompt.replace("example", "ejemplo");
+        const input = page.getByRole("textbox", { name: "Odpowiedź po hiszpańsku" });
+        const check = page.getByRole("button", { name: "Sprawdź" });
+        await expect(input).toBeVisible();
+        await expect(check).toBeDisabled();
+        await expect(page.getByText(answer, { exact: true })).toHaveCount(0);
+        if (i === 2) {
+          await input.fill("incorrecto");
+          await check.click();
+          await expect(page.getByText(/Twoja odpowiedź: incorrecto/)).toBeVisible();
+        } else if (i === 3) {
+          await page.getByRole("button", { name: "Nie wiem" }).press("Enter");
+          await expect(page.getByText("Wróci w powtórkach")).toBeVisible();
+        } else {
+          await input.fill(answer);
+          if (i === 1) await input.press("Enter");
+          else await check.click();
+          await expect(page.getByText("✓ Dobrze!")).toBeVisible();
+        }
+        await expect(page.getByText(answer, { exact: true })).toBeVisible();
         const response = page.waitForResponse(r => r.url().endsWith("/api/review/rate"));
-        await page.getByRole("button", { name: "Good" }).click();
+        await page.getByRole("button", { name: "Dalej" }).click();
         const saved = await response;
         expect(saved.status()).toBe(200);
+        expect(saved.request().postDataJSON().rating).toBe(i === 2 || i === 3 ? "again" : "good");
         if (i === 1) {
           const replay = await request.post("/api/review/rate", { data: saved.request().postDataJSON() });
           expect(replay.status()).toBe(409);

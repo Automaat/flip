@@ -1,14 +1,15 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { cards, decks, notes } from "@/db/schema";
 import { parseSince } from "@/lib/session-summary";
-import { newCardsRemaining, reviewQueueWhere } from "@/lib/review-queue";
+import { lessonQueue, newCardsRemaining, reviewQueueWhere } from "@/lib/review-queue";
 import { ReviewClient, type ReviewCard } from "./review-client";
 
 export const dynamic = "force-dynamic";
 
-async function fetchNextCard(deckId: string | undefined, newCardsLeft: number): Promise<ReviewCard | null> {
+async function fetchNextCard(deckId: string | undefined, newCardsLeft: number, cardId?: string): Promise<ReviewCard | null> {
   const now = new Date();
   const baseWhere = reviewQueueWhere(newCardsLeft, now);
   const whereExpr = deckId ? and(baseWhere, eq(cards.deckId, deckId)) : baseWhere;
@@ -24,7 +25,7 @@ async function fetchNextCard(deckId: string | undefined, newCardsLeft: number): 
     })
     .from(cards)
     .innerJoin(notes, eq(cards.noteId, notes.id))
-    .where(whereExpr)
+    .where(cardId ? eq(cards.id, cardId) : whereExpr)
     .orderBy(
       sql`case when ${cards.state} = 'new' then 1 else 0 end`,
       asc(cards.due),
@@ -62,12 +63,35 @@ async function fetchDeckName(deckId: string): Promise<string | null> {
   return rows[0]?.name ?? null;
 }
 
-type Props = { searchParams: Promise<{ deck?: string; mode?: string; since?: string }> };
+type Props = { searchParams: Promise<{ lesson?: string; deck?: string; mode?: string; since?: string }> };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function ReviewPage({ searchParams }: Props) {
   const sp = await searchParams;
+  if (sp.lesson !== undefined) {
+    const now = new Date();
+    const lesson = typeof sp.lesson === "string" && await lessonQueue(sp.lesson, now);
+    if (!lesson) {
+      return (
+        <main className="m-auto p-6 text-center">
+          <h1 className="mb-4 text-xl">Ta lekcja już wygasła</h1>
+          <Link className="underline" href="/">Wróć do Flipa</Link>
+        </main>
+      );
+    }
+    const card = lesson.nextId ? await fetchNextCard(undefined, 0, lesson.nextId) : null;
+    return (
+      <main className="flex flex-1 flex-col items-center justify-center px-5 py-6">
+        <ReviewClient
+          key={`${lesson.key}-${lesson.done}-${card?.id ?? "done"}`}
+          card={card}
+          lesson={lesson}
+          since={now.toISOString()}
+        />
+      </main>
+    );
+  }
   const deckId = sp?.deck && UUID_RE.test(sp.deck) ? sp.deck : undefined;
   const mode: "receptive" | "productive" =
     sp?.mode === "productive" ? "productive" : "receptive";

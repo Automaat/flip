@@ -3,6 +3,10 @@ export const lessonSize = 10;
 const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Warsaw" });
 const targets = [2, 4, 5];
 
+export function lessonMode(fields?: { english?: string; spanish?: string }) {
+  return fields?.english?.trim() && fields.spanish?.trim() ? "productive" : "receptive";
+}
+
 export function lessonKey(now: Date, slot: number) {
   return `${day.format(now)}-${slot}`;
 }

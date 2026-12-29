@@ -92,6 +92,8 @@ export function ReviewClient({
   }, []);
 
   const isProductive = mode === "productive";
+  const canCheckTyped =
+    isProductive && card?.noteType !== "cloze" && Boolean(card?.fields.spanish);
 
   // productive mode: the Spanish word is the answer — do not speak it before reveal
   useEffect(() => {
@@ -186,7 +188,9 @@ export function ReviewClient({
       if (!card || isPending || saving || deepPrompt) return;
       // A space inside the answer box must type a space, not reveal the card.
       if (isEditableTarget(e.target) || isLinkTarget(e.target)) return;
+      if (e.target instanceof HTMLButtonElement) return;
       if (!revealed) {
+        if (canCheckTyped) return;
         if (e.key === " " || e.key === "Enter") {
           e.preventDefault();
           setRevealed(true);
@@ -208,7 +212,7 @@ export function ReviewClient({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [card, revealed, isPending, saving, deepPrompt, typedResult, rate]);
+  }, [card, canCheckTyped, revealed, isPending, saving, deepPrompt, typedResult, rate]);
 
   if (!card && lesson) {
     return (
@@ -239,9 +243,6 @@ export function ReviewClient({
       : card.fields.gender === "f"
         ? "text-rose-500"
         : "";
-
-  const canCheckTyped =
-    isProductive && card.noteType !== "cloze" && Boolean(card.fields.spanish);
 
   function giveUp() {
     setTypedResult("wrong");
@@ -314,7 +315,7 @@ export function ReviewClient({
         {card.noteType === "cloze" && card.fields.sentence ? (
           <ClozeBody card={card} revealed={revealed} />
         ) : canCheckTyped && !revealed ? (
-          <ProductiveBody card={card} />
+          <ProductiveBody card={card} lesson={Boolean(lesson)} />
         ) : (
           <VocabBody
             card={card}
@@ -324,6 +325,7 @@ export function ReviewClient({
             playExample={playExample}
             typedResult={typedResult}
             typedAnswer={typed}
+            lesson={Boolean(lesson)}
           />
         )}
       </div>
@@ -346,9 +348,12 @@ export function ReviewClient({
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") checkTyped();
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) checkTyped();
             }}
-            placeholder="type Spanish translation"
+            lang="es"
+            enterKeyHint="done"
+            aria-label={lesson ? "Odpowiedź po hiszpańsku" : "Spanish translation"}
+            placeholder={lesson ? "Wpisz po hiszpańsku" : "type Spanish translation"}
             autoComplete="off"
             autoCorrect="off"
             autoCapitalize="off"
@@ -361,7 +366,7 @@ export function ReviewClient({
               onClick={giveUp}
               className="rounded-full border border-zinc-300 dark:border-zinc-700 px-5 py-2 text-sm text-zinc-600 dark:text-zinc-300 hover:border-zinc-500"
             >
-              I don&apos;t know
+              {lesson ? "Nie wiem" : "I don't know"}
             </button>
             <button
               type="button"
@@ -369,7 +374,7 @@ export function ReviewClient({
               disabled={!typed.trim()}
               className="rounded-full bg-zinc-900 dark:bg-zinc-50 text-zinc-50 dark:text-zinc-900 px-5 py-2 text-sm disabled:opacity-50"
             >
-              Check (enter)
+              {lesson ? "Sprawdź" : "Check (enter)"}
             </button>
           </div>
         </div>
@@ -393,7 +398,7 @@ export function ReviewClient({
               : "bg-rose-500 hover:bg-rose-600"
           }`}
         >
-          Continue (enter)
+          {lesson ? "Dalej" : "Continue (enter)"}
         </button>
       ) : (
         <div className="grid grid-cols-4 gap-2 w-full">
@@ -505,11 +510,13 @@ function ClozeBody({ card, revealed }: { card: ReviewCard; revealed: boolean }) 
   );
 }
 
-function ProductiveBody({ card }: { card: ReviewCard }) {
+function ProductiveBody({ card, lesson }: { card: ReviewCard; lesson: boolean }) {
   return (
     <div className="flex flex-col items-center gap-2 text-center">
-      <div className="text-xs uppercase tracking-wide text-zinc-500">Type the Spanish for:</div>
-      <div className="text-3xl font-semibold text-zinc-900 dark:text-zinc-50">
+      <div className="text-xs uppercase tracking-wide text-zinc-500">
+        {lesson ? "Jak to powiedzieć po hiszpańsku?" : "Type the Spanish for:"}
+      </div>
+      <div lang="en" className="text-3xl font-semibold text-zinc-900 dark:text-zinc-50">
         {card.fields.english}
       </div>
       {card.fields.exampleEnglish && (
@@ -585,6 +592,7 @@ function VocabBody({
   playExample,
   typedResult,
   typedAnswer,
+  lesson,
 }: {
   card: ReviewCard;
   revealed: boolean;
@@ -593,6 +601,7 @@ function VocabBody({
   playExample: () => void;
   typedResult?: "correct" | "wrong" | null;
   typedAnswer?: string;
+  lesson: boolean;
 }) {
   const { article, noun } = vocabPresentation({
     spanish: card.fields.spanish ?? "",
@@ -617,13 +626,17 @@ function VocabBody({
         )}
       </div>
       {revealed && typedResult && (
-        <div className="text-sm">
+        <div className="text-sm" role="status">
           {typedResult === "correct" ? (
-            <span className="text-emerald-500">✓ you typed: {typedAnswer}</span>
+            <span className="text-emerald-600 dark:text-emerald-400">
+              {lesson ? "✓ Dobrze!" : `✓ you typed: ${typedAnswer}`}
+            </span>
           ) : typedAnswer?.trim() ? (
-            <span className="text-rose-500">✗ you typed: {typedAnswer}</span>
+            <span className="text-rose-600 dark:text-rose-400">
+              {lesson ? "✗ Twoja odpowiedź" : "✗ you typed"}: {typedAnswer}
+            </span>
           ) : (
-            <span className="text-rose-500">✗ didn&apos;t know</span>
+            <span className="text-zinc-500">{lesson ? "Wróci w powtórkach" : "✗ didn't know"}</span>
           )}
         </div>
       )}

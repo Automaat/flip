@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { cards, decks, notes } from "@/db/schema";
+import { lessonMode } from "@/lib/lesson";
 import { parseSince } from "@/lib/session-summary";
 import { lessonQueue, newCardsRemaining, reviewQueueWhere } from "@/lib/review-queue";
 import { ReviewClient, type ReviewCard } from "./review-client";
@@ -87,6 +88,7 @@ export default async function ReviewPage({ searchParams }: Props) {
           key={`${lesson.key}-${lesson.done}-${card?.id ?? "done"}`}
           card={card}
           lesson={lesson}
+          mode={lessonMode(card?.fields)}
           since={now.toISOString()}
         />
       </main>

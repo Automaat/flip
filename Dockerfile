@@ -6,9 +6,8 @@
 FROM node:26-alpine AS deps
 WORKDIR /app
 RUN apk add --no-cache libc6-compat
-RUN corepack enable
-
 COPY package.json pnpm-lock.yaml ./
+RUN npm install --global "$(node -p "require('./package.json').packageManager")"
 # --ignore-scripts is safe here: build-time native modules (sharp, esbuild
 # binaries, etc.) aren't required for the runtime app; sharp is only used
 # by the icons:gen dev script.
@@ -17,11 +16,7 @@ RUN pnpm install --frozen-lockfile --ignore-scripts
 ###############
 # 2. build
 ###############
-FROM node:26-alpine AS build
-WORKDIR /app
-RUN corepack enable
-
-COPY --from=deps /app/node_modules ./node_modules
+FROM deps AS build
 COPY . .
 
 ENV NEXT_TELEMETRY_DISABLED=1

@@ -50,13 +50,15 @@ const RATING_BUTTONS: { rating: Rating; label: string; key: string; cls: string 
 export function ReviewClient({
   card,
   counts,
+  lesson,
   deckName,
   deckId,
   mode = "receptive",
   since,
 }: {
   card: ReviewCard | null;
-  counts: Counts;
+  counts?: Counts;
+  lesson?: { key: string; slot: number; done: number; remaining: number };
   deckName?: string | null;
   deckId?: string;
   mode?: "receptive" | "productive";
@@ -140,7 +142,7 @@ export function ReviewClient({
       const res = await fetch("/api/review/rate", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ cardId: card.id, expectedReps: card.reps, rating, durationMs }),
+        body: JSON.stringify({ cardId: card.id, expectedReps: card.reps, rating, durationMs, lesson: lesson?.key }),
       })
         .catch(() => null);
       if (res?.status === 409) {
@@ -160,6 +162,7 @@ export function ReviewClient({
       } | null;
       const word = card.fields.spanish ?? card.fields.answer ?? "";
       if (
+        !lesson &&
         word &&
         data?.state &&
         rating !== "again" &&
@@ -170,7 +173,7 @@ export function ReviewClient({
       }
       startTransition(() => router.refresh());
     },
-    [card, router],
+    [card, router, lesson],
   );
 
   const dismissPrompt = useCallback(() => {
@@ -207,12 +210,22 @@ export function ReviewClient({
     return () => window.removeEventListener("keydown", onKey);
   }, [card, revealed, isPending, saving, deepPrompt, typedResult, rate]);
 
+  if (!card && lesson) {
+    return (
+      <section className="max-w-md text-center">
+        <h1 className="mb-3 text-2xl font-semibold">Lekcja {lesson.slot}/3 zakończona</h1>
+        <p className="mb-6">{lesson.done ? `Zapisane odpowiedzi: ${lesson.done}` : "Na razie nie ma słówek do powtórki."}</p>
+        <Link className="underline" href="/">Wróć do Flipa</Link>
+      </section>
+    );
+  }
+
   if (!card) {
     return (
       <div className="text-center max-w-md">
         <h1 className="text-2xl font-semibold mb-2">All done</h1>
         <p className="text-zinc-500">No cards due. Come back later.</p>
-        <CountsBar counts={counts} />
+        {counts && <CountsBar counts={counts} />}
         <div className="mt-6">
           <EndSessionLink since={since} deckId={deckId} mode={mode} label="See session summary" />
         </div>
@@ -263,8 +276,20 @@ export function ReviewClient({
 
   return (
     <div className="w-full max-w-md flex flex-col items-center gap-8">
+      {lesson ? (
+        <div className="w-full space-y-2 text-sm">
+          <div className="flex items-center justify-between">
+            <h1 className="font-semibold">Lekcja {lesson.slot}/3 · {lesson.done + 1}/{lesson.done + lesson.remaining}</h1>
+            {saving ? <span>Zapisuję…</span> : <Link className="underline" href="/">Zakończ</Link>}
+          </div>
+          <progress aria-label="Zapisane odpowiedzi" className="h-2 w-full accent-emerald-500"
+            value={lesson.done} max={lesson.done + lesson.remaining} />
+          <p className="text-xs text-zinc-500">Możesz przerwać po każdej karcie i wrócić dziś z tego samego linku.</p>
+        </div>
+      ) : (
+      <>
       <div className="w-full flex items-center justify-between">
-        <CountsBar counts={counts} />
+        {counts && <CountsBar counts={counts} />}
         <EndSessionLink
           since={since}
           deckId={deckId}
@@ -274,6 +299,8 @@ export function ReviewClient({
         />
       </div>
       <ModeSwitch mode={mode} deckId={deckId} since={since} />
+      </>
+      )}
       {deckName && (
         <div className="text-xs text-zinc-500">
           deck: <span className="font-medium text-zinc-700 dark:text-zinc-300">{deckName}</span>
@@ -301,7 +328,7 @@ export function ReviewClient({
         )}
       </div>
 
-      {revealed && card.fields.spanish && card.reps >= 5 && (
+      {!lesson && revealed && card.fields.spanish && card.reps >= 5 && (
         <ContextEscalation card={card} />
       )}
 

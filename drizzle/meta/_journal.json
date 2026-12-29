@@ -29,6 +29,13 @@
       "when": 1791914464182,
       "tag": "0003_low_avengers",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798568952899,
+      "tag": "0004_short_lessons",
+      "breakpoints": true
     }
   ]
 }

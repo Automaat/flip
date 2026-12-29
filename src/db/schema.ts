@@ -91,11 +91,13 @@ export const reviewLog = pgTable(
     state: cardStateEnum("state").notNull(),
     stability: real("stability").notNull(),
     difficulty: real("difficulty").notNull(),
+    lesson: text("lesson"),
     reviewTimeMs: integer("review_time_ms").notNull(),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => ({
     cardIdx: index("review_log_card_idx").on(t.cardId),
+    lessonIdx: index("review_log_lesson_idx").on(t.lesson),
     reviewedIdx: index("review_log_reviewed_idx").on(t.reviewedAt),
   }),
 );

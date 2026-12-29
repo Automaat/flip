@@ -5,9 +5,10 @@ import { db } from "@/db/client";
 import { appSettings, cards, reviewLog } from "@/db/schema";
 import { fsrsToRowFields, review, rowToFsrs } from "@/lib/fsrs";
 
-import { countNewIntroducedToday } from "@/lib/review-queue";
+import { countNewIntroducedToday, lessonQueue } from "@/lib/review-queue";
 
 const BodySchema = z.object({
+  lesson: z.string().regex(/^\d{4}-\d{2}-\d{2}-[123]$/).optional(),
   cardId: z.string().uuid(),
   expectedReps: z.number().int().min(0),
   rating: z.enum(["again", "hard", "good", "easy"]),
@@ -20,9 +21,12 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
-  const { cardId, expectedReps, rating, durationMs } = parsed.data;
+  const { cardId, expectedReps, rating, durationMs, lesson } = parsed.data;
 
   return db.transaction(async (tx) => {
+    if (lesson) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('flip-lesson'), hashtext(${lesson}))`);
+    }
     const [row] = await tx.select().from(cards).where(eq(cards.id, cardId)).for("update");
     if (!row) return NextResponse.json({ error: "card not found" }, { status: 404 });
     if (row.reps !== expectedReps) {
@@ -31,16 +35,22 @@ export async function POST(req: Request) {
     if (row.state === "new") {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('flip-new-card-quota'))`);
     }
+    const now = new Date();
+    if (lesson && (await lessonQueue(lesson, now, tx))?.nextId !== cardId) {
+      return NextResponse.json({ error: "lesson changed; refresh to continue" }, { status: 409 });
+    }
     const [settings] = await tx.select().from(appSettings).where(eq(appSettings.id, 1));
     if (row.state === "new" &&
-      await countNewIntroducedToday(new Date(), tx) >= (settings?.newCardsPerDay ?? 20)) {
+      await countNewIntroducedToday(now, tx) >= (settings?.newCardsPerDay ?? 20)) {
       return NextResponse.json({ error: "daily new-card limit reached" }, { status: 409 });
     }
-    const result = review(rowToFsrs(row), rating, new Date(), settings?.retention ?? 0.9);
+    const result = review(rowToFsrs(row), rating, now, settings?.retention ?? 0.9);
     const next = fsrsToRowFields(result.card);
     await tx.update(cards).set(next).where(eq(cards.id, cardId));
     await tx.insert(reviewLog).values({
       cardId,
+      lesson,
+      reviewedAt: now,
       rating,
       state: next.state,
       stability: next.stability,

@@ -1,5 +1,21 @@
 import { expect, test } from "vitest";
-import { lessonKey, lessonMode, lessonQuota, parseLesson } from "./lesson";
+import { lessonKey, lessonMode, lessonQuota, parseLesson, retryPlan } from "./lesson";
+
+test("retry each miss once per round and retire it on the first correct answer", () => {
+  const a = { reviewId: "1", cardId: "a", round: 1, correct: false };
+  const b = { reviewId: "2", cardId: "b", round: 1, correct: false };
+  expect(retryPlan([])).toBeNull();
+  expect(retryPlan([a, b])).toMatchObject({ round: 2, boundary: true, remaining: 2, left: 2 });
+  a.round++;
+  expect(retryPlan([a, b])).toMatchObject({ round: 2, boundary: false, remaining: 1, left: 2, nextId: "b" });
+  b.round++;
+  b.correct = true;
+  expect(retryPlan([b, a])).toMatchObject({ round: 3, boundary: true, left: 1, nextId: "a" });
+  a.round++;
+  expect(retryPlan([a, b])).toMatchObject({ round: 4, boundary: true, left: 1 });
+  a.correct = true;
+  expect(retryPlan([a, b])).toBeNull();
+});
 
 test("lessons ask for Spanish only with a prompt and a checkable answer", () => {
   expect(lessonMode({ english: "year", spanish: "año" })).toBe("productive");

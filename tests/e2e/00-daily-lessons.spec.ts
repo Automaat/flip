@@ -33,6 +33,7 @@ test("lesson links resume, share the daily limit and stop after ten distinct car
       const { key, remaining } = await (await request.get(endpoint)).json();
       expect(remaining).toBe(10);
       await page.goto(`/review?lesson=${key}`);
+      const missed = new Set<string>();
       for (let i = 1; i <= 10; i++) {
         if (i === 2) await page.reload();
         await expect(page.getByRole("heading", { name: `Lekcja ${slot}/3 · ${i}/10` })).toBeVisible();
@@ -43,11 +44,13 @@ test("lesson links resume, share the daily limit and stop after ten distinct car
         await expect(input).toBeVisible();
         await expect(check).toBeDisabled();
         await expect(page.getByText(answer, { exact: true })).toHaveCount(0);
-        if (i === 2) {
+        if (slot !== 3 && i === 2) {
+          missed.add(prompt);
           await input.fill("incorrecto");
           await check.click();
           await expect(page.getByText(/Twoja odpowiedź: incorrecto/)).toBeVisible();
-        } else if (i === 3) {
+        } else if (slot !== 3 && i === 3) {
+          missed.add(prompt);
           await page.getByRole("button", { name: "Nie wiem" }).press("Enter");
           await expect(page.getByText("Wróci w powtórkach")).toBeVisible();
         } else {
@@ -61,13 +64,53 @@ test("lesson links resume, share the daily limit and stop after ten distinct car
         await page.getByRole("button", { name: "Dalej" }).click();
         const saved = await response;
         expect(saved.status()).toBe(200);
-        expect(saved.request().postDataJSON().rating).toBe(i === 2 || i === 3 ? "again" : "good");
+        expect(saved.request().postDataJSON().rating).toBe(missed.has(prompt) ? "again" : "good");
         if (i === 1) {
           const replay = await request.post("/api/review/rate", { data: saved.request().postDataJSON() });
           expect(replay.status()).toBe(409);
         }
       }
-      await expect(page.getByText(`Lekcja ${slot}/3 zakończona`)).toBeVisible();
+      const snapshot = () => pg`select r.*, to_jsonb(c) as card from review_log r
+        join cards c on r.card_id = c.id where r.lesson = ${key} order by r.id`;
+      const firstPass = await snapshot();
+      if (missed.size) {
+        await expect(page.getByRole("heading", { name: "Poprawnie: 8/10" })).toBeVisible();
+        await page.getByText("Na dziś wystarczy").click();
+        await page.goto(`/review?lesson=${key}`);
+        expect((await (await request.get(endpoint)).json()).remaining).toBe(0);
+        const retry = async (round: number, left: number, correct: boolean) => {
+          await expect(page.getByRole("heading", { name: `Runda ${round} · Pozostało w tej rundzie: ${left}` })).toBeVisible();
+          const prompt = await page.getByText(/^example \d+$/).innerText();
+          expect(missed.has(prompt)).toBe(true);
+          if (correct) {
+            missed.delete(prompt);
+            const input = page.getByRole("textbox", { name: "Odpowiedź po hiszpańsku" });
+            await input.fill(prompt.replace("example", "ejemplo"));
+            await input.press("Enter");
+          } else {
+            await page.getByRole("button", { name: "Nie wiem" }).click();
+          }
+          const response = page.waitForResponse(r => r.url().endsWith("/api/review/rate"));
+          await page.getByRole("button", { name: "Dalej" }).click();
+          const saved = await response;
+          expect(saved.status()).toBe(200);
+          const data = saved.request().postDataJSON();
+          expect(data.retryRound).toBe(round);
+          expect((await request.post("/api/review/rate", { data })).status()).toBe(409);
+        };
+        await page.getByText("Powtórz błędy (2)").click();
+        await retry(2, 2, true);
+        await page.goto(`/review?lesson=${key}`);
+        await retry(2, 1, false);
+        await expect(page.getByRole("heading", { name: "Poprawnie: 9/10" })).toBeVisible();
+        await page.getByText("Powtórz błędy (1)").click();
+        await retry(3, 1, false);
+        await page.getByText("Powtórz błędy (1)").click();
+        await retry(4, 1, true);
+        expect(await snapshot()).toEqual(firstPass);
+      }
+      await expect(page.getByRole("heading", { name: `Lekcja ${slot}/3 zakończona` })).toBeVisible();
+      await expect(page.getByText("Poprawnie: 10/10")).toBeVisible();
       await page.reload();
       await expect(page.getByText("Zapisane odpowiedzi: 10")).toBeVisible();
       expect((await (await request.get(endpoint)).json()).remaining).toBe(0);

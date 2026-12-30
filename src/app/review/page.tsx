@@ -64,7 +64,7 @@ async function fetchDeckName(deckId: string): Promise<string | null> {
   return rows[0]?.name ?? null;
 }
 
-type Props = { searchParams: Promise<{ lesson?: string; deck?: string; mode?: string; since?: string }> };
+type Props = { searchParams: Promise<{ lesson?: string; round?: string; deck?: string; mode?: string; since?: string }> };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -81,13 +81,34 @@ export default async function ReviewPage({ searchParams }: Props) {
         </main>
       );
     }
-    const card = lesson.nextId ? await fetchNextCard(undefined, 0, lesson.nextId) : null;
+    const { retry, key, slot, done, remaining } = lesson;
+    if (retry?.boundary && sp.round !== String(retry.round)) {
+      return (
+        <main className="m-auto flex w-full max-w-md flex-col gap-5 p-6 text-center">
+          <p className="text-sm text-zinc-500">Lekcja {slot}/3 · Runda {retry.round - 1} zakończona</p>
+          <h1 className="text-3xl font-semibold">Poprawnie: {done - retry.left}/{done}</h1>
+          <progress aria-label="Poprawne odpowiedzi" className="h-2 w-full accent-emerald-500"
+            value={done - retry.left} max={done} />
+          <p>W kolejnej rundzie wrócą tylko błędne odpowiedzi i „Nie wiem”.</p>
+          <Link className="rounded-xl bg-emerald-700 px-5 py-3 font-semibold text-white"
+            replace prefetch={false} href={`/review?lesson=${key}&round=${retry.round}`}>
+            Powtórz błędy ({retry.left})
+          </Link>
+          <Link className="py-2 underline" href="/">Na dziś wystarczy</Link>
+          <p className="text-sm text-zinc-500">Do północy możesz wrócić z tego samego linku.</p>
+        </main>
+      );
+    }
+    const nextId = retry?.nextId ?? lesson.nextId;
+    const card = nextId ? await fetchNextCard(undefined, 0, nextId) : null;
     return (
       <main className="flex flex-1 flex-col items-center justify-center px-5 py-6">
         <ReviewClient
-          key={`${lesson.key}-${lesson.done}-${card?.id ?? "done"}`}
+          key={`${key}-${done}-${retry?.round ?? 1}-${card?.id ?? "done"}`}
           card={card}
-          lesson={lesson}
+          lesson={{ key, slot, done, remaining, retry: retry && {
+            round: retry.round, left: retry.left, remaining: retry.remaining,
+          } }}
           mode={lessonMode(card?.fields)}
           since={now.toISOString()}
         />

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/client";
-import { appSettings, cards, reviewLog } from "@/db/schema";
+import { appSettings, cards, lessonRetries, reviewLog } from "@/db/schema";
 import { fsrsToRowFields, review, rowToFsrs } from "@/lib/fsrs";
 
 import { countNewIntroducedToday, lessonQueue } from "@/lib/review-queue";
@@ -11,9 +11,10 @@ const BodySchema = z.object({
   lesson: z.string().regex(/^\d{4}-\d{2}-\d{2}-[123]$/).optional(),
   cardId: z.string().uuid(),
   expectedReps: z.number().int().min(0),
+  retryRound: z.number().int().min(2).max(2147483647).optional(),
   rating: z.enum(["again", "hard", "good", "easy"]),
   durationMs: z.number().int().min(0).max(600_000),
-});
+}).refine(data => data.retryRound === undefined || !!data.lesson);
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
@@ -21,7 +22,7 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
-  const { cardId, expectedReps, rating, durationMs, lesson } = parsed.data;
+  const { cardId, expectedReps, rating, durationMs, lesson, retryRound } = parsed.data;
 
   return db.transaction(async (tx) => {
     if (lesson) {
@@ -36,7 +37,18 @@ export async function POST(req: Request) {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('flip-new-card-quota'))`);
     }
     const now = new Date();
-    if (lesson && (await lessonQueue(lesson, now, tx))?.nextId !== cardId) {
+    const queue = lesson ? await lessonQueue(lesson, now, tx) : null;
+    if (retryRound !== undefined) {
+      const retry = queue?.retry;
+      if (!retry || retry.nextId !== cardId || retry.round !== retryRound) {
+        return NextResponse.json({ error: "retry changed; refresh to continue" }, { status: 409 });
+      }
+      const outcome = { round: retryRound, correct: rating !== "again" };
+      await tx.insert(lessonRetries).values({ reviewId: retry.reviewId, ...outcome })
+        .onConflictDoUpdate({ target: lessonRetries.reviewId, set: outcome });
+      return NextResponse.json({ ok: true });
+    }
+    if (lesson && queue?.nextId !== cardId) {
       return NextResponse.json({ error: "lesson changed; refresh to continue" }, { status: 409 });
     }
     const [settings] = await tx.select().from(appSettings).where(eq(appSettings.id, 1));

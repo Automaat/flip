@@ -4,6 +4,7 @@ import {
   uuid,
   text,
   integer,
+  boolean,
   real,
   timestamp,
   jsonb,
@@ -101,6 +102,12 @@ export const reviewLog = pgTable(
     reviewedIdx: index("review_log_reviewed_idx").on(t.reviewedAt),
   }),
 );
+
+export const lessonRetries = pgTable("lesson_retries", {
+  reviewId: uuid("review_id").primaryKey().references(() => reviewLog.id, { onDelete: "cascade" }),
+  round: integer("round").notNull(),
+  correct: boolean("correct").notNull(),
+});
 
 export const vocabulary = pgTable(
   "vocabulary",

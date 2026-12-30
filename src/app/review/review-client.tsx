@@ -58,7 +58,10 @@ export function ReviewClient({
 }: {
   card: ReviewCard | null;
   counts?: Counts;
-  lesson?: { key: string; slot: number; done: number; remaining: number };
+  lesson?: {
+    key: string; slot: number; done: number; remaining: number;
+    retry: { round: number; left: number; remaining: number } | null;
+  };
   deckName?: string | null;
   deckId?: string;
   mode?: "receptive" | "productive";
@@ -144,7 +147,10 @@ export function ReviewClient({
       const res = await fetch("/api/review/rate", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ cardId: card.id, expectedReps: card.reps, rating, durationMs, lesson: lesson?.key }),
+        body: JSON.stringify({
+          cardId: card.id, expectedReps: card.reps, rating, durationMs,
+          lesson: lesson?.key, retryRound: lesson?.retry?.round,
+        }),
       })
         .catch(() => null);
       if (res?.status === 409) {
@@ -218,6 +224,7 @@ export function ReviewClient({
     return (
       <section className="max-w-md text-center">
         <h1 className="mb-3 text-2xl font-semibold">Lekcja {lesson.slot}/3 zakończona</h1>
+        {lesson.done > 0 && <p className="mb-3 text-xl font-semibold">Poprawnie: {lesson.done}/{lesson.done}</p>}
         <p className="mb-6">{lesson.done ? `Zapisane odpowiedzi: ${lesson.done}` : "Na razie nie ma słówek do powtórki."}</p>
         <Link className="underline" href="/">Wróć do Flipa</Link>
       </section>
@@ -280,11 +287,16 @@ export function ReviewClient({
       {lesson ? (
         <div className="w-full space-y-2 text-sm">
           <div className="flex items-center justify-between">
-            <h1 className="font-semibold">Lekcja {lesson.slot}/3 · {lesson.done + 1}/{lesson.done + lesson.remaining}</h1>
+            <h1 className="font-semibold">
+              {lesson.retry
+                ? `Runda ${lesson.retry.round} · Pozostało w tej rundzie: ${lesson.retry.remaining}`
+                : `Lekcja ${lesson.slot}/3 · ${lesson.done + 1}/${lesson.done + lesson.remaining}`}
+            </h1>
             {saving ? <span>Zapisuję…</span> : <Link className="underline" href="/">Zakończ</Link>}
           </div>
-          <progress aria-label="Zapisane odpowiedzi" className="h-2 w-full accent-emerald-500"
-            value={lesson.done} max={lesson.done + lesson.remaining} />
+          <progress aria-label={lesson.retry ? "Poprawne odpowiedzi" : "Zapisane odpowiedzi"}
+            className="h-2 w-full accent-emerald-500"
+            value={lesson.done - (lesson.retry?.left ?? 0)} max={lesson.done + lesson.remaining} />
           <p className="text-xs text-zinc-500">Możesz przerwać po każdej karcie i wrócić dziś z tego samego linku.</p>
         </div>
       ) : (

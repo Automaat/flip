@@ -1,5 +1,23 @@
 export const lessonSize = 10;
 
+type Miss = { reviewId: string; cardId: string; round: number; correct: boolean };
+
+export function retryPlan(misses: Miss[]) {
+  const pending = misses.filter(miss => !miss.correct);
+  if (!pending.length) return null;
+  const previous = Math.min(...pending.map(miss => miss.round));
+  const due = pending.filter(miss => miss.round === previous);
+  const next = due[0]!;
+  return {
+    round: previous + 1,
+    boundary: misses.every(miss => miss.round <= previous),
+    remaining: due.length,
+    left: pending.length,
+    nextId: next.cardId,
+    reviewId: next.reviewId,
+  };
+}
+
 const day = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Warsaw" });
 const targets = [2, 4, 5];
 
